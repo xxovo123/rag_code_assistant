@@ -1,27 +1,34 @@
+# chat_with_code.py
 import os
 from langchain_community.vectorstores import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_openai import  ChatOpenAI
+from langchain_openai import ChatOpenAI
 from langchain_classic.chains.retrieval import create_retrieval_chain
 from langchain_classic.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.prompts import ChatPromptTemplate
 
-DB_PERSIST_DIRECTORY = "./chroma_db"
+# 引入配置文件
+import config
 
 def start_chat():
     print("正在加载本地代码知识库...")
     
     # 2. 加载本地数据库
-    embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-zh-v1.5")
-    db = Chroma(persist_directory=DB_PERSIST_DIRECTORY, embedding_function=embeddings)
+    embeddings = HuggingFaceEmbeddings(model_name=config.EMBEDDING_MODEL)
+    db = Chroma(persist_directory=config.DB_PERSIST_DIRECTORY, embedding_function=embeddings)
     
-    # 将数据库转换为检索器，每次召回最相关的 4 个代码块
-    retriever = db.as_retriever(search_kwargs={"k": 4}) 
+    # 将数据库转换为检索器
+    retriever = db.as_retriever(search_kwargs={"k": config.RETRIEVER_K}) 
 
-    # 3. 初始化大语言模型
-    llm = ChatOpenAI(model="deepseek-chat", temperature=0,base_url="https://api.deepseek.com",api_key="sk-a4f4b0d7ab4d4e199d9d0cb0d0a2f4ba") # temperature设为0，保证回答的严谨性，不胡编乱造
+    # 3. 初始化大语言模型 (安全地读取配置)
+    llm = ChatOpenAI(
+        model=config.LLM_MODEL, 
+        temperature=config.LLM_TEMPERATURE,
+        base_url=config.DEEPSEEK_BASE_URL,
+        api_key=config.DEEPSEEK_API_KEY 
+    )
 
-    # 4. 面试核心看点：System Prompt 设计
+    # 4. System Prompt 设计
     system_prompt = (
         "你是一个资深的 Python 架构师和代码审查专家。\n"
         "请严格根据以下检索到的代码片段（包含文件名和源码）来回答用户的问题。\n"
@@ -38,7 +45,7 @@ def start_chat():
         ("human", "{input}"),
     ])
 
-    # 5. 组装 RAG 链 (LangChain 最新推荐用法)
+    # 5. 组装 RAG 链
     question_answer_chain = create_stuff_documents_chain(llm, prompt)
     rag_chain = create_retrieval_chain(retriever, question_answer_chain)
 
@@ -56,7 +63,6 @@ def start_chat():
             continue
 
         print("🤖 Agent 思考中...")
-        # 调用 RAG 链获取答案
         response = rag_chain.invoke({"input": user_query})
         
         print(f"\n💡 回答:\n{response['answer']}")
